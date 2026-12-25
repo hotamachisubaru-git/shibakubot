@@ -8,14 +8,25 @@
 *.json
 /data/
 *.db
+files/*.mp3
 /backup/
 !package.json
 !tsconfig.json
 
 # Test files are part of CI and must be tracked.
 
+test/*
+!test/*.test.ts
+!test/*.test.tsx
+!test/tsconfig.ui-types.json
+!test/fixtures/
+test/fixtures/*
+!test/fixtures/*.ts
+!test/fixtures/*.tsx
+
 # Build and dependencies
 node_modules/
+.codex-work/
 dist/
 release/
 
@@ -27,6 +38,7 @@ logs/
 *.js
 *.log
 *.mp3
+/files/TYPE-S*
 files/remote-*
 *.tsbuildinfo
 .vscode/settings

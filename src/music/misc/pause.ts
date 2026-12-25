@@ -3,6 +3,7 @@ import { PREFIX } from "./constants";
 import { getLavalink } from "./trackUtils";
 import { MUSIC_TEXT_COMMAND } from "../../constants/commands";
 import { requireSameMusicVoiceChannel } from "./music-permissions";
+import { refreshAutoStopForPlayer } from "../state/state-autoStop";
 
 export async function handlePauseCommand(
   message: Message,
@@ -30,7 +31,14 @@ export async function handlePauseCommand(
   if (!(await requireSameMusicVoiceChannel(message, player.voiceChannelId))) return;
 
   const wasPaused = player.paused;
-  await player.node.updatePlayer({ guildId: player.guildId, playerOptions: { paused: !wasPaused } });
+  const track = player.queue.current;
+  const updated = await player.node.updatePlayer({
+    guildId,
+    playerOptions: { paused: !wasPaused },
+  });
+  if (player.queue.current === track && player.paused === updated.paused) {
+    refreshAutoStopForPlayer(player, updated.state.position);
+  }
 
   await message.reply(
     wasPaused

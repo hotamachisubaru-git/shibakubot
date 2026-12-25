@@ -1,8 +1,7 @@
+import { discordButtonRow, discordEmbed } from "../../discord/ui-components";
 import {
   ActionRowBuilder,
-  ButtonBuilder,
   ButtonStyle,
-  EmbedBuilder,
   StringSelectMenuBuilder,
 } from "discord.js";
 import type { MenuActionContext, MenuActionHandler } from "./context";
@@ -20,7 +19,7 @@ import {
   OWNER_IDS,
   LOG_CHANNEL_KEY,
 } from "./common";
-import { getGuildDbInfo, getSetting, checkpointGuildDb, vacuumGuildDb } from "../../data";
+import { getGuildDbInfo, getSetting, checkpointGuildDb, vacuumGuildDb, getStorageBackend } from "../../data";
 import { LOG_CHANNEL_ID } from "../../config/index";
 
 const DEV_ACTIONS = ["info", "checkpoint", "vacuum"] as const;
@@ -48,15 +47,9 @@ const handleDevtoolsAction: MenuActionHandler = async (context, button) => {
         { label: "DB最適化（VACUUM）", value: "vacuum" },
       ),
   );
-  const rowExec = new ActionRowBuilder<ButtonBuilder>().addComponents(
-    new ButtonBuilder()
-      .setCustomId("dev_exec")
-      .setLabel("実行")
-      .setStyle(ButtonStyle.Primary),
-    new ButtonBuilder()
-      .setCustomId("dev_cancel")
-      .setLabel("キャンセル")
-      .setStyle(ButtonStyle.Secondary),
+  const rowExec = discordButtonRow(
+    { customId: "dev_exec", label: "実行", style: ButtonStyle.Primary },
+    { customId: "dev_cancel", label: "キャンセル", style: ButtonStyle.Secondary },
   );
 
   await button.reply({
@@ -108,12 +101,12 @@ const handleDevtoolsAction: MenuActionHandler = async (context, button) => {
         await handleDevVacuum(component, context);
       }
 
-      await clearPanelComponents(panel);
+      await clearPanelComponents(panel, button);
       sub.stop("done");
     }
   });
 
-  bindPanelCleanup(sub, panel);
+  bindPanelCleanup(sub, panel, button);
   return true;
 };
 
@@ -129,16 +122,16 @@ async function handleDevInfo(
       ? `<#${LOG_CHANNEL_ID}>（env）`
       : "未設定";
 
-  const embed = new EmbedBuilder()
-    .setTitle("開発者ツール: デバッグ情報")
-    .addFields(
+  const embed = discordEmbed({
+    title: "開発者ツール: デバッグ情報",
+    fields: [
       {
         name: "ギルド",
         value: `${component.guild?.name ?? "unknown"} (${context.gid})`,
       },
       {
         name: "DB",
-        value: `size: ${formatBytes(dbInfo.sizeBytes)}\ncounts: ${dbInfo.counts}\nimmune: ${dbInfo.immune}\nlogs: ${dbInfo.logs}\nsettings: ${dbInfo.settings}`,
+        value: `${getStorageBackend() === "mysql" ? "MySQL 論理サイズ概算" : "SQLite サイズ"}: ${formatBytes(dbInfo.sizeBytes)}\ncounts: ${dbInfo.counts}\nimmune: ${dbInfo.immune}\nlogs: ${dbInfo.logs}\nsettings: ${dbInfo.settings}`,
       },
       { name: "ログチャンネル", value: logLabel },
       {
@@ -146,7 +139,8 @@ async function handleDevInfo(
         value: `${safeCount(BigInt(context.state.sbkMin))}〜${safeCount(BigInt(context.state.sbkMax))}回`,
         inline: true,
       },
-    );
+    ],
+  });
 
   await component.followUp({ embeds: [embed], flags: "Ephemeral" });
 }
@@ -155,6 +149,10 @@ async function handleDevCheckpoint(
   component: MessageComponentInteraction,
   context: MenuActionContext,
 ): Promise<void> {
+  if (getStorageBackend() === "mysql") {
+    await component.followUp({ content: "MySQLではSQLiteのWAL/VACUUM操作は不要です。DB全体への保守操作は実行しません。", flags: "Ephemeral" });
+    return;
+  }
   try {
     checkpointGuildDb(context.gid);
   } catch (error) {
@@ -175,6 +173,10 @@ async function handleDevVacuum(
   component: MessageComponentInteraction,
   context: MenuActionContext,
 ): Promise<void> {
+  if (getStorageBackend() === "mysql") {
+    await component.followUp({ content: "MySQLではSQLiteのWAL/VACUUM操作は不要です。DB全体への保守操作は実行しません。", flags: "Ephemeral" });
+    return;
+  }
   try {
     vacuumGuildDb(context.gid);
   } catch (error) {

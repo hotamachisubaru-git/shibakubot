@@ -1,6 +1,6 @@
+import { discordButtonRow } from "../../discord/ui-components";
 import {
   ActionRowBuilder,
-  ButtonBuilder,
   ButtonStyle,
   UserSelectMenuBuilder,
 } from "discord.js";
@@ -28,19 +28,10 @@ export async function handleResetMenu(
       .setPlaceholder("個別リセットするユーザー")
       .setMaxValues(1),
   );
-  const rowExec = new ActionRowBuilder<ButtonBuilder>().addComponents(
-    new ButtonBuilder()
-      .setCustomId("reset_exec_one")
-      .setLabel("選択ユーザーを0にする")
-      .setStyle(ButtonStyle.Primary),
-    new ButtonBuilder()
-      .setCustomId("reset_exec_all")
-      .setLabel("全員を0にする")
-      .setStyle(ButtonStyle.Danger),
-    new ButtonBuilder()
-      .setCustomId("reset_cancel")
-      .setLabel("キャンセル")
-      .setStyle(ButtonStyle.Secondary),
+  const rowExec = discordButtonRow(
+    { customId: "reset_exec_one", label: "選択ユーザーを0にする", style: ButtonStyle.Primary },
+    { customId: "reset_exec_all", label: "全員を0にする", style: ButtonStyle.Danger },
+    { customId: "reset_cancel", label: "キャンセル", style: ButtonStyle.Secondary },
   );
 
   await button.reply({
@@ -70,7 +61,7 @@ export async function handleResetMenu(
     }
 
     if (component.isButton() && component.customId === "reset_exec_all") {
-      resetAllCounts(gid);
+      await resetAllCounts(gid);
       await component.update({
         content: "全員のしばき回数を0にリセットしました。",
         components: [],
@@ -104,7 +95,7 @@ export async function handleResetMenu(
         return;
       }
 
-      setCountGuild(gid, resetTargetUserId, 0n);
+      await setCountGuild(gid, resetTargetUserId, 0n);
       const displayName = await displayNameFrom(component, resetTargetUserId);
       await component.update({
         content: `**${displayName}** のしばき回数を0にリセットしました。`,
@@ -115,6 +106,6 @@ export async function handleResetMenu(
     }
   });
 
-  bindPanelCleanup(sub, panel);
+  bindPanelCleanup(sub, panel, button);
   return true;
 }

@@ -7,7 +7,9 @@
     "strict": true,
     "esModuleInterop": true,
     "skipLibCheck": true,
-    "verbatimModuleSyntax": false
+    "verbatimModuleSyntax": false,
+    "jsx": "react",
+    "jsxFactory": "h"
   },
   "include": ["src/index.ts", "src/deploy-commands.ts"],
   "exclude": ["node_modules", "dist"]

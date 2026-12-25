@@ -13,9 +13,16 @@ import { OWNER_IDS } from "./menuPageDefs";
 
 export type PanelMessage = Awaited<ReturnType<MessageComponentInteraction["fetchReply"]>>;
 
-export async function clearPanelComponents(panel: PanelMessage): Promise<void> {
+// Ephemeral responses are edited using the interaction's webhook, not a
+// regular channel message endpoint. "owner" is the interaction that replied.
+type PanelOwner = Pick<MessageComponentInteraction, "editReply">;
+
+export async function clearPanelComponents(
+  panel: PanelMessage,
+  owner: PanelOwner,
+): Promise<void> {
   try {
-    await panel.edit({ components: [] });
+    await owner.editReply({ components: [] });
   } catch (error) {
     if (isDeletedDiscordMessage(error)) return;
     console.warn("[menu] failed to clear panel components", {
@@ -51,9 +58,10 @@ export function createPanelCollector(
 export function bindPanelCleanup(
   collector: ReturnType<typeof createPanelCollector>,
   panel: PanelMessage,
+  owner: PanelOwner,
 ) {
   collector.on("end", async () => {
-    await clearPanelComponents(panel);
+    await clearPanelComponents(panel, owner);
   });
 }
 

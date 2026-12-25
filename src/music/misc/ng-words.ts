@@ -56,7 +56,7 @@ export async function handleNgWordCommand(
       await message.reply("⚠️ 追加するワードを指定してください。");
       return;
     }
-    const result = addMusicNgWord(guildId, word);
+    const result = await addMusicNgWord(guildId, word);
     await message.reply(
       result.added
         ? `✅ NGワードを追加しました: **${word}**`
@@ -71,7 +71,7 @@ export async function handleNgWordCommand(
       await message.reply("⚠️ 削除するワードを指定してください。");
       return;
     }
-    const result = removeMusicNgWord(guildId, word);
+    const result = await removeMusicNgWord(guildId, word);
     await message.reply(
       result.removed
         ? `✅ NGワードを削除しました: **${word}**`
@@ -81,7 +81,7 @@ export async function handleNgWordCommand(
   }
 
   if (sub === "clear") {
-    clearMusicNgWords(guildId);
+    await clearMusicNgWords(guildId);
     await message.reply("✅ NGワードをすべて削除しました。");
     return;
   }

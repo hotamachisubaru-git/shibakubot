@@ -19,9 +19,9 @@ export function hookManagerAutoStopOnce(lavalink: LavalinkManager<Player>): void
     refreshAutoStopForPlayer(player);
   });
 
-  lavalink.on("queueEnd", (player, track, payload) => {
+  lavalink.on("queueEnd", (player) => {
     clearAutoStop(player.guildId);
-    replayMusicRepeatIfNeeded(player, track, payload);
+    clearRepeatTimer(player.guildId);
   });
 
   lavalink.on("playerDestroy", (player) => {

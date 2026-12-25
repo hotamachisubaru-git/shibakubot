@@ -19,6 +19,17 @@ export function startFileServer(options: FileServerOptions = {}): Server {
 
   const app = express();
   app.disable("x-powered-by");
+  app.use("/uploads", (req, res, next) => {
+    // Never expose archived game source or backup files through uploads.
+    let segments: string[];
+    try { segments = decodeURIComponent(req.path).split(/[\\/]/u); }
+    catch { res.status(400).end(); return; }
+    if (segments.some(segment => /^TYPE-S(?:$|[_.\s])/iu.test(segment))) {
+      res.status(404).end();
+      return;
+    }
+    next();
+  });
   app.use("/uploads", express.static(uploadDir));
 
   return app.listen(port, host, () => {

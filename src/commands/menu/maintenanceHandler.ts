@@ -1,6 +1,5 @@
+import { discordButtonRow } from "../../discord/ui-components";
 import {
-  ActionRowBuilder,
-  ButtonBuilder,
   ButtonStyle,
 } from "discord.js";
 import type { MessageComponentInteraction } from "discord.js";
@@ -34,21 +33,10 @@ export async function handleMaintenanceToggle(
   }
 
   const enabled = getMaintenanceEnabled(gid);
-  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
-    new ButtonBuilder()
-      .setCustomId("maintenance_on")
-      .setLabel("ON")
-      .setStyle(ButtonStyle.Danger)
-      .setDisabled(enabled),
-    new ButtonBuilder()
-      .setCustomId("maintenance_off")
-      .setLabel("OFF")
-      .setStyle(ButtonStyle.Success)
-      .setDisabled(!enabled),
-    new ButtonBuilder()
-      .setCustomId("maintenance_cancel")
-      .setLabel("キャンセル")
-      .setStyle(ButtonStyle.Secondary),
+  const row = discordButtonRow(
+    { customId: "maintenance_on", label: "ON", style: ButtonStyle.Danger, disabled: enabled },
+    { customId: "maintenance_off", label: "OFF", style: ButtonStyle.Success, disabled: !enabled },
+    { customId: "maintenance_cancel", label: "キャンセル", style: ButtonStyle.Secondary },
   );
 
   await button.reply({
@@ -80,7 +68,7 @@ export async function handleMaintenanceToggle(
     }
 
     const nextEnabled = component.customId === "maintenance_on";
-    setMaintenanceEnabled(gid, nextEnabled);
+    await setMaintenanceEnabled(gid, nextEnabled);
     await component.update({
       content: nextEnabled
         ? "✅ メンテナンスモードを有効化しました。"
@@ -90,6 +78,6 @@ export async function handleMaintenanceToggle(
     sub.stop("done");
   });
 
-  bindPanelCleanup(sub, panel);
+  bindPanelCleanup(sub, panel, button);
   return true;
 }

@@ -1,20 +1,15 @@
-import { EmbedBuilder, GuildMember, Message, PermissionFlagsBits } from "discord.js";
+import { GuildMember, Message, PermissionFlagsBits } from "discord.js";
 import { Player } from "lavalink-client";
 import {
   getMusicNgWords,
-  getMusicRepeat,
-  setMusicRepeat,
 } from "../../data";
 import { MUSIC_TEXT_COMMAND } from "../../constants/commands";
 import { PREFIX } from "../misc/constants";
 import {
-  applyTrackDisplayOverrides,
-  applyTrackDurationOverride,
   formatTrackDuration,
   getLavalink,
   getTrackDurationMs,
   getTrackTitle,
-  markTrackAsRecoveredByYtDlp,
   normalizeYouTubeShortsUrl,
   type PendingTrack,
   type TrackDisplayOverrides,
@@ -30,7 +25,6 @@ import { handleSpotifyPlay, searchKeywordCandidates, searchTracks } from "../sea
 import { getGuildMusicPlaybackLimit } from "../misc/limits";
 import {
   shouldPreferYtDlpDirect,
-  shouldAttemptYtDlpFallback,
   YtDlpUserError,
 } from "../ytDlp/ytDlpUtils";
 import {
@@ -40,8 +34,9 @@ import {
 } from "./player-connection";
 import { MAX_SELECTION_RESULTS } from "../misc/constants";
 import { requireSameMusicVoiceChannel } from "../misc/music-permissions";
-import { buildExternalTrackBlockedMessage, validateTrackForQueue } from "../misc/trackValidation";
+import { validateTrackForQueue } from "../misc/trackValidation";
 import { handleExternalUrlFallback } from "../misc/external-url";
+import { applyTitleOverrides, buildAudiostockPreviewTrack, isAudiostockPreviewUrl } from "./play-track";
 
 export class TrackNotFoundError extends Error {
   override name = "TrackNotFoundError";
@@ -259,56 +254,5 @@ export async function handlePlay(
     await message.reply(
       `⏱ キューに追加しました: **${displayTitle}**（位置: ${pos}）`,
     );
-  }
-}
-
-const AUDIOSTOCK_PREVIEW_RE =
-  /^https:\/\/cf-audiostock-public-files\.audiostock\.jp\/audio-sample-128kbps\/\d+/i;
-
-function isAudiostockPreviewUrl(url: string): boolean {
-  return AUDIOSTOCK_PREVIEW_RE.test(url);
-}
-
-function buildAudiostockPreviewTrack(query: string): PendingTrack {
-  return {
-    encoded: `audiostock_direct_${query}`,
-    info: {
-      identifier: query,
-      title: "Audiostock Preview",
-      author: "Audiostock",
-      duration: 0,
-      uri: query,
-      sourceName: "http",
-      isSeekable: true,
-      isStream: false,
-    },
-    pluginInfo: {
-      sourceName: "http",
-      uri: query,
-      url: query,
-    },
-    userData: {},
-  } as unknown as PendingTrack;
-}
-
-function applyTitleOverrides(
-  track: PendingTrack,
-  options: HandlePlayOptions | undefined,
-): void {
-  const titleFallback = options?.titleFallback?.trim();
-  const trackTitle = track.info?.title?.trim();
-  const isUnknownTitle =
-    !trackTitle || trackTitle.toLowerCase() === "unknown title";
-  if (titleFallback && (options?.forceTitle || isUnknownTitle)) {
-    track.info.title = titleFallback;
-  }
-  if (options?.displayOverrides) {
-    applyTrackDisplayOverrides(track, options.displayOverrides);
-  }
-  if (options?.durationOverrideMs !== undefined) {
-    applyTrackDurationOverride(track, options.durationOverrideMs);
-  }
-  if (options?.markAsYtDlpRecoveredFromUrl) {
-    markTrackAsRecoveredByYtDlp(track, options.markAsYtDlpRecoveredFromUrl);
   }
 }

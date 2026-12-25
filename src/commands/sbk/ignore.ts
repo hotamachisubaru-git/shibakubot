@@ -60,7 +60,7 @@ export async function handleIgnore(
       return;
     }
 
-    const added = addIgnoredUserId(guildId, user.id);
+    const added = await addIgnoredUserId(guildId, user.id);
     await interaction.reply({
       content: added
         ? `\`${user.tag}\` を ignore 対象に追加しました。以後このユーザーのメッセージとコマンドは bot が自動で無視します。`
@@ -73,7 +73,7 @@ export async function handleIgnore(
 
   if (subCommand === "remove") {
     const user = interaction.options.getUser("user", true);
-    const removed = removeIgnoredUserId(guildId, user.id);
+    const removed = await removeIgnoredUserId(guildId, user.id);
     await interaction.reply({
       content: removed
         ? `\`${user.tag}\` を ignore 対象から解除しました。`

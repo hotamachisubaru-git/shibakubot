@@ -1,5 +1,5 @@
+import { discordEmbed } from "../../discord/ui-components";
 import {
-  EmbedBuilder,
   PermissionFlagsBits,
   type GuildMember,
   type PermissionsBitField,
@@ -80,10 +80,10 @@ export const handlePermissionsAction: MenuActionHandler = async (
   const voiceChannel = requester?.voice.channel ?? null;
   const voicePermissions = voiceChannel?.permissionsFor(botMember) ?? null;
 
-  const embed = new EmbedBuilder()
-    .setTitle("Bot権限確認")
-    .setDescription("READMEの必要権限に沿って、このサーバーでのBot権限を確認します。")
-    .addFields(
+  const embed = discordEmbed({
+    title: "Bot権限確認",
+    description: "READMEの必要権限に沿って、このサーバーでのBot権限を確認します。",
+    fields: [
       {
         name: `テキスト: ${button.channel?.toString() ?? "不明"}`,
         value: formatPermissionLines(
@@ -100,8 +100,9 @@ export const handlePermissionsAction: MenuActionHandler = async (
           "確認者がVCに参加していません",
         ),
       },
-    )
-    .setFooter({ text: "音声権限は、確認者が参加中のVCを対象に判定します。" });
+    ],
+    footer: { text: "音声権限は、確認者が参加中のVCを対象に判定します。" },
+  });
 
   await button.reply({
     embeds: [embed],

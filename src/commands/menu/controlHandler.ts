@@ -1,6 +1,6 @@
+import { discordButtonRow } from "../../discord/ui-components";
 import {
   ActionRowBuilder,
-  ButtonBuilder,
   ButtonStyle,
   ModalBuilder,
   TextInputBuilder,
@@ -51,15 +51,9 @@ export async function openControlModal(
     content: "対象を選んで「設定」を押すと回数を入力できます。",
     components: [
       rowUser,
-      new ActionRowBuilder<ButtonBuilder>().addComponents(
-        new ButtonBuilder()
-          .setCustomId("ctl_set")
-          .setLabel("設定")
-          .setStyle(ButtonStyle.Primary),
-        new ButtonBuilder()
-          .setCustomId("ctl_cancel")
-          .setLabel("キャンセル")
-          .setStyle(ButtonStyle.Secondary),
+      discordButtonRow(
+        { customId: "ctl_set", label: "設定", style: ButtonStyle.Primary },
+        { customId: "ctl_cancel", label: "キャンセル", style: ButtonStyle.Secondary },
       ),
     ],
     flags: "Ephemeral",
@@ -141,10 +135,10 @@ export async function openControlModal(
         return;
       }
 
-      const next = setCountGuild(gid, targetUserId, value);
+      const next = await setCountGuild(gid, targetUserId, value);
       const tag = await displayNameFrom(submitted, targetUserId);
 
-      await clearPanelComponents(panel);
+      await clearPanelComponents(panel, button);
       await submitted.reply({
         content: `**${tag}** のしばかれ回数を **${safeCount(next)} 回** に設定しました。`,
         flags: "Ephemeral",
@@ -153,6 +147,6 @@ export async function openControlModal(
     }
   });
 
-  bindPanelCleanup(sub, panel);
+  bindPanelCleanup(sub, panel, button);
   return true;
 }

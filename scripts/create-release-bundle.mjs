@@ -60,6 +60,10 @@ function populateBundle(targetDir) {
   mkdirSync(targetDir, { recursive: true });
 
   cpSync(distPath, path.join(targetDir, "dist"), { recursive: true });
+  mkdirSync(path.join(targetDir, "docs"), { recursive: true });
+  cpSync(path.join(projectRoot, "docs", "mysql-migration.md"), path.join(targetDir, "docs", "mysql-migration.md"));
+  mkdirSync(path.join(targetDir, "scripts"), { recursive: true });
+  cpSync(path.join(projectRoot, "scripts", "shibakubot-mysql-schema.sql"), path.join(targetDir, "scripts", "shibakubot-mysql-schema.sql"));
   for (const filePath of filesToCopy) {
     cpSync(path.join(projectRoot, filePath), path.join(targetDir, filePath));
   }

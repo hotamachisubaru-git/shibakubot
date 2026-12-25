@@ -1,6 +1,6 @@
+import { discordButtonRow } from "../../discord/ui-components";
 import {
   ActionRowBuilder,
-  ButtonBuilder,
   ButtonStyle,
   ChannelSelectMenuBuilder,
   ChannelType,
@@ -39,19 +39,10 @@ const handleSettingsAction: MenuActionHandler = async (context, button) => {
         .setMinValues(1)
         .setMaxValues(1),
     );
-  const rowExec = new ActionRowBuilder<ButtonBuilder>().addComponents(
-    new ButtonBuilder()
-      .setCustomId("settings_save")
-      .setLabel("保存")
-      .setStyle(ButtonStyle.Primary),
-    new ButtonBuilder()
-      .setCustomId("settings_clear")
-      .setLabel("クリア")
-      .setStyle(ButtonStyle.Secondary),
-    new ButtonBuilder()
-      .setCustomId("settings_cancel")
-      .setLabel("キャンセル")
-      .setStyle(ButtonStyle.Danger),
+  const rowExec = discordButtonRow(
+    { customId: "settings_save", label: "保存", style: ButtonStyle.Primary },
+    { customId: "settings_clear", label: "クリア", style: ButtonStyle.Secondary },
+    { customId: "settings_cancel", label: "キャンセル", style: ButtonStyle.Danger },
   );
 
   await button.reply({
@@ -86,12 +77,12 @@ const handleSettingsAction: MenuActionHandler = async (context, button) => {
     }
 
     if (component.isButton() && component.customId === "settings_clear") {
-      setSetting(context.gid, LOG_CHANNEL_KEY, null);
+      await setSetting(context.gid, LOG_CHANNEL_KEY, null);
       await component.reply({
         content: `ログチャンネル設定をクリアしました。現在: ${fallbackText}`,
         flags: "Ephemeral",
       });
-      await clearPanelComponents(panel);
+      await clearPanelComponents(panel, button);
       sub.stop("done");
       return;
     }
@@ -105,17 +96,17 @@ const handleSettingsAction: MenuActionHandler = async (context, button) => {
         return;
       }
 
-      setSetting(context.gid, LOG_CHANNEL_KEY, pickedChannelId);
+      await setSetting(context.gid, LOG_CHANNEL_KEY, pickedChannelId);
       await component.reply({
         content: `ログチャンネルを <#${pickedChannelId}> に設定しました。`,
         flags: "Ephemeral",
       });
-      await clearPanelComponents(panel);
+      await clearPanelComponents(panel, button);
       sub.stop("done");
     }
   });
 
-  bindPanelCleanup(sub, panel);
+  bindPanelCleanup(sub, panel, button);
   return true;
 };
 

@@ -189,8 +189,9 @@ Lavalink 側で有効なら、例として `YouTube / ニコニコ / SoundCloud 
 ただし、非公開・地域制限・要ログイン・ライブ配信・長さ不明・15分超のURLは再生できません。
 
 ## データ保存
-- ギルドDB: `data/guilds/<guildId>.db`
-  - しばき回数、免除/ignore、ログ、音楽設定、メンテナンス設定を保存
+- 本番用MySQL: 専用データベース `shibakubot`（しばき回数、免除/ignore、設定、ログ）。専用DMLユーザー・厳格なTLS検証が必要です。
+- SQLite: `data/guilds/<guildId>.db` は開発・明示的な復旧用として残します。MySQLモードの接続失敗時にSQLiteへ自動で切り替わることはありません。
+- 移行手順・照合・バックアップ: [MySQL移行ガイド](docs/mysql-migration.md)
 - バックアップ: `backup/`
 - アップロード保存先: `files/`（`FILE_DIR` で変更可）
 

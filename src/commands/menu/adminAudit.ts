@@ -1,4 +1,4 @@
-import { EmbedBuilder } from "discord.js";
+import { discordEmbed } from "../../discord/ui-components";
 import type { MenuActionContext, MenuActionHandler } from "./context";
 import { AUDIT_LIMIT, EMBED_DESC_LIMIT, requireAdminOrDev } from "./common";
 import { getRecentLogs, getLogCount } from "../../data";
@@ -56,10 +56,11 @@ const handleAuditAction: MenuActionHandler = async (context, button) => {
     "（表示できるログがありません）";
 
   const total = getLogCount(context.gid);
-  const embed = new EmbedBuilder()
-    .setTitle("監査ログ（しばき）")
-    .setDescription(desc)
-    .setFooter({ text: `最新 ${logs.length} 件 / 全 ${total} 件` });
+  const embed = discordEmbed({
+    title: "監査ログ（しばき）",
+    description: desc,
+    footer: { text: `最新 ${logs.length} 件 / 全 ${total} 件` },
+  });
 
   await button.followUp({ embeds: [embed], flags: "Ephemeral" });
   return true;

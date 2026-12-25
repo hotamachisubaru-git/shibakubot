@@ -31,6 +31,7 @@ export function createLavalinkOptions(client: Client): ManagerOptions<Player> {
       username: client.user?.username ?? runtimeConfig.lavalink.username,
     },
     autoSkip: true,
+    catchLifeCycleRejections: true,
     playerOptions: {
       defaultSearchPlatform: runtimeConfig.lavalink.defaultSearchPlatform,
       volumeDecrementer: runtimeConfig.lavalink.volumeDecrementer,

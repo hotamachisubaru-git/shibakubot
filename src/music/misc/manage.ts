@@ -141,7 +141,7 @@ export async function handleManageCommand(
   }
 
   if (["clear", "delete", "remove"].includes(content.toLowerCase())) {
-    const removed = clearManagedUserContent(guildId, member.id);
+    const removed = await clearManagedUserContent(guildId, member.id);
     await replyWithoutMentions(message, {
       content: removed
         ? `✅ **${member.displayName}** の管理内容を削除しました。`
@@ -158,7 +158,7 @@ export async function handleManageCommand(
     return;
   }
 
-  const saved = setManagedUserContent(guildId, member.id, content);
+  const saved = await setManagedUserContent(guildId, member.id, content);
   await replyWithoutMentions(message, {
     content: `✅ **${member.displayName}** の管理内容を保存しました。\n${saved}`,
   });

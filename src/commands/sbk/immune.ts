@@ -49,7 +49,7 @@ export async function handleImmune(
       return;
     }
 
-    const added = addImmuneId(guildId, user.id);
+    const added = await addImmuneId(guildId, user.id);
     await interaction.reply({
       content: added
         ? `\`${user.tag}\` を免除リストに追加しました。`
@@ -62,7 +62,7 @@ export async function handleImmune(
 
   if (subCommand === "remove") {
     const user = interaction.options.getUser("user", true);
-    const removed = removeImmuneId(guildId, user.id);
+    const removed = await removeImmuneId(guildId, user.id);
     await interaction.reply({
       content: removed
         ? `\`${user.tag}\` を免除リストから削除しました。`

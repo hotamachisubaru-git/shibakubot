@@ -98,7 +98,7 @@ export async function handleSbk(
 
   let nextCount: bigint;
   try {
-    nextCount = addCountGuild(
+    nextCount = await addCountGuild(
       guildId,
       targetUser.id,
       count,

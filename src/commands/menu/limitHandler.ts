@@ -58,7 +58,7 @@ export async function openLimitModal(
     return true;
   }
 
-  const nextRange = setSbkRange(gid, minIn, maxIn);
+  const nextRange = await setSbkRange(gid, minIn, maxIn);
   await onChange(nextRange.min, nextRange.max);
 
   await submitted.reply({

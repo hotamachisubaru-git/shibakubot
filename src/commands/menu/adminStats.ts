@@ -1,5 +1,5 @@
+import { discordEmbed } from "../../discord/ui-components";
 import os from "os";
-import { EmbedBuilder } from "discord.js";
 import type { ButtonInteraction } from "discord.js";
 import type { MenuActionHandler } from "./context";
 import { requireAdminOrDev } from "./common";
@@ -25,35 +25,38 @@ const handleSystemStatsAction: MenuActionHandler = async (_context, button) => {
   const totalMem = os.totalmem();
   const freeMem = os.freemem();
   const wsPing = button.client.ws?.ping ?? -1;
-  const embed = new EmbedBuilder().setTitle("システム統計").addFields(
-    {
-      name: "稼働時間",
-      value: formatDuration(process.uptime() * 1000),
-      inline: true,
-    },
-    { name: "Node", value: process.version, inline: true },
-    {
-      name: "WS Ping",
-      value: wsPing >= 0 ? `${Math.round(wsPing)}ms` : "不明",
-      inline: true,
-    },
-    {
-      name: "メモリ",
-      value: `RSS ${formatBytes(mem.rss)} / Heap ${formatBytes(mem.heapUsed)} / ${formatBytes(mem.heapTotal)}`,
-    },
-    {
-      name: "System",
-      value: `${os.platform()} ${os.arch()} / CPU ${os.cpus().length} cores`,
-    },
-    {
-      name: "RAM",
-      value: `${formatBytes(totalMem - freeMem)} / ${formatBytes(totalMem)}`,
-    },
-    {
-      name: "Bot",
-      value: `Guilds ${button.client.guilds.cache.size} / Users ${button.client.users.cache.size} / Channels ${button.client.channels.cache.size}`,
-    },
-  );
+  const embed = discordEmbed({
+    title: "システム統計",
+    fields: [
+      {
+        name: "稼働時間",
+        value: formatDuration(process.uptime() * 1000),
+        inline: true,
+      },
+      { name: "Node", value: process.version, inline: true },
+      {
+        name: "WS Ping",
+        value: wsPing >= 0 ? `${Math.round(wsPing)}ms` : "不明",
+        inline: true,
+      },
+      {
+        name: "メモリ",
+        value: `RSS ${formatBytes(mem.rss)} / Heap ${formatBytes(mem.heapUsed)} / ${formatBytes(mem.heapTotal)}`,
+      },
+      {
+        name: "System",
+        value: `${os.platform()} ${os.arch()} / CPU ${os.cpus().length} cores`,
+      },
+      {
+        name: "RAM",
+        value: `${formatBytes(totalMem - freeMem)} / ${formatBytes(totalMem)}`,
+      },
+      {
+        name: "Bot",
+        value: `Guilds ${button.client.guilds.cache.size} / Users ${button.client.users.cache.size} / Channels ${button.client.channels.cache.size}`,
+      },
+    ],
+  });
 
   await button.followUp({ embeds: [embed], flags: "Ephemeral" });
   return true;

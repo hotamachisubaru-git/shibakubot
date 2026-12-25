@@ -2,13 +2,16 @@ import { Message } from "discord.js";
 import { PREFIX } from "./constants";
 import { getLavalink } from "./trackUtils";
 import {
+  applyMusicRepeatForPlayer,
   clearRepeatTimer,
-  refreshAutoStopForPlayer,
 } from "../state/state";
 import { getMusicRepeat, setMusicRepeat } from "../../data";
 import { MUSIC_TEXT_COMMAND } from "../../constants/commands";
-import { applyMusicRepeatForPlayer } from "../state/state";
 import { requireSameMusicVoiceChannel } from "./music-permissions";
+
+function isRepeatStatusArg(arg: string | undefined): boolean {
+  return ["status", "show", "list"].includes(arg?.toLowerCase() ?? "");
+}
 
 // ---------------------------------------------------------------------------
 // parseRepeatEnabledArg
@@ -28,7 +31,7 @@ export function parseRepeatEnabledArg(
   if (["off", "disable", "disabled", "false", "0"].includes(normalized)) {
     return false;
   }
-  if (["status", "show", "list"].includes(normalized)) {
+  if (isRepeatStatusArg(normalized)) {
     return currentEnabled;
   }
   return null;
@@ -57,15 +60,21 @@ export async function handleRepeatCommand(
   }
 
   const currentEnabled = getMusicRepeat(guildId);
+  if (isRepeatStatusArg(args[0])) {
+    await message.reply(currentEnabled
+      ? "🔁 1曲リピートは現在有効です。"
+      : "➡️ 1曲リピートは現在無効です。");
+    return;
+  }
   const nextEnabled = parseRepeatEnabledArg(currentEnabled, args[0]);
   if (nextEnabled === null) {
     await message.reply(
-      `⚠️ 使い方: \`${PREFIX}${MUSIC_TEXT_COMMAND.repeat} [on|off]\``,
+      `⚠️ 使い方: \`${PREFIX}${MUSIC_TEXT_COMMAND.repeat} [on|off|status]\``,
     );
     return;
   }
 
-  setMusicRepeat(guildId, nextEnabled);
+  await setMusicRepeat(guildId, nextEnabled);
   if (!nextEnabled) {
     clearRepeatTimer(guildId);
   }
@@ -74,7 +83,6 @@ export async function handleRepeatCommand(
   if (player) {
     try {
       await applyMusicRepeatForPlayer(player);
-      refreshAutoStopForPlayer(player);
     } catch (error) {
       syncFailed = true;
       console.warn("[music] repeat command sync error", error);

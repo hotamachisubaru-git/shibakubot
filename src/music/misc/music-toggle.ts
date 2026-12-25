@@ -21,7 +21,7 @@ export async function handleDisable(message: Message): Promise<void> {
   clearRepeatTimer(guildId);
   if (player) await player.destroy();
 
-  setMusicEnabled(guildId, false);
+  await setMusicEnabled(guildId, false);
   await message.reply("🔇 音楽機能を無効化し、再生を停止してVCから退出しました。");
 }
 
@@ -36,6 +36,6 @@ export async function handleEnable(message: Message): Promise<void> {
     return;
   }
 
-  setMusicEnabled(message.guildId, true);
+  await setMusicEnabled(message.guildId, true);
   await message.reply("🔊 音楽機能を有効化しました。");
 }

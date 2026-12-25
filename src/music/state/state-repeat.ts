@@ -1,7 +1,7 @@
 import { Player } from "lavalink-client";
 import type { TrackEndEvent, TrackStuckEvent, TrackExceptionEvent } from "lavalink-client";
 import { getMusicRepeat } from "../../data";
-import { getTrackId, type PendingTrack } from "../misc/trackUtils";
+import type { PendingTrack } from "../misc/trackUtils";
 
 const repeatTimers = new Map<string, NodeJS.Timeout>();
 const REPEAT_REPLAY_DELAY_MS = 750;
@@ -42,40 +42,36 @@ export function replayMusicRepeatIfNeeded(
   track: PendingTrack | null,
   payload: TrackEndEvent | TrackStuckEvent | TrackExceptionEvent,
 ): void {
+  const { guildId } = player;
+  clearRepeatTimer(guildId);
   syncMusicRepeatForPlayer(player);
-  if (!track || !isFinishedTrackEndPayload(payload) || !getMusicRepeat(player.guildId)) {
+  if (!track || player.queue.current !== track || !isFinishedTrackEndPayload(payload) || !getMusicRepeat(guildId)) {
     return;
   }
 
-  const guildId = player.guildId;
-  const repeatedTrackId = getTrackId(track);
+  const node = player.node;
+  const isPending = (): boolean =>
+    repeatTimers.get(guildId) === timer &&
+    player.LavalinkManager.players.get(guildId) === player &&
+    player.node === node && player.queue.current === track &&
+    !player.paused && getMusicRepeat(guildId);
+
   const timer = setTimeout(() => {
-    void (async () => {
-      if (!getMusicRepeat(guildId)) return;
-      if (player.LavalinkManager.players.get(guildId) !== player) return;
-
-      await applyMusicRepeatForPlayer(player);
-
-      const currentTrack = player.queue.current;
-      if (currentTrack) {
-        const currentTrackId = getTrackId(currentTrack);
-        if (repeatedTrackId && currentTrackId && currentTrackId !== repeatedTrackId) {
-          return;
-        }
-        if (!player.playing && !player.paused) {
-          await player.play({ noReplace: false, paused: false });
-        }
-        return;
-      }
-
-      if (player.queue.tracks.length > 0) return;
-
-      await player.queue.add(track, 0);
-      await player.play({ noReplace: false, paused: false });
-    })().catch((error) => {
-      console.warn("[music] repeat replay error", error);
-    });
+    void retryIfIdle();
   }, REPEAT_REPLAY_DELAY_MS);
-
   setRepeatTimer(guildId, timer);
+
+  async function retryIfIdle(): Promise<void> {
+    try {
+      if (!isPending()) return;
+      // The SDK can still report playing after its automatic replay request failed.
+      const remote = await node.fetchPlayer(guildId);
+      if (!isPending() || !remote || !("guildId" in remote) || remote.track || remote.paused) return;
+      await player.play({ noReplace: true });
+    } catch (error) {
+      console.warn("[music] repeat replay error", error);
+    } finally {
+      if (repeatTimers.get(guildId) === timer) repeatTimers.delete(guildId);
+    }
+  }
 }

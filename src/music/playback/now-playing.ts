@@ -1,4 +1,5 @@
-import { EmbedBuilder, Message } from "discord.js";
+import { discordEmbed } from "../../discord/ui-components";
+import { Message } from "discord.js";
 import { getLavalink, getTrackDurationMs, getTrackTitle, type PendingTrack } from "../misc/trackUtils";
 
 // ---------------------------------------------------------------------------
@@ -110,14 +111,15 @@ export async function handleNowPlaying(message: Message): Promise<void> {
   const durationLabel = hasDuration ? formatNowPlayingTime(durationMs) : "LIVE";
   const timeLine = `\`${formatNowPlayingTime(currentPositionMs)}/${durationLabel}\``;
 
-  const embed = new EmbedBuilder()
-    .setColor(NOW_PLAYING_COLOR)
-    .setAuthor({
+  const embed = discordEmbed({
+    color: NOW_PLAYING_COLOR,
+    author: {
       name: userDisplayName,
       iconURL: message.author.displayAvatarURL(),
-    })
-    .setTitle(truncateText(title, 256))
-    .setDescription(`${progressLine}\n${timeLine}\n出典: ${sourceLabel}`);
+    },
+    title: truncateText(title, 256),
+    description: `${progressLine}\n${timeLine}\n出典: ${sourceLabel}`,
+  });
 
   if (trackUrl) {
     embed.setURL(trackUrl);

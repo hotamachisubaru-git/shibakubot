@@ -1,654 +1,160 @@
-import fs from "node:fs";
-import path from "node:path";
-import Database from "better-sqlite3";
-import { GUILD_DB_ROOT } from "../constants/paths";
+// SQLite remains available for offline tests and explicit recovery. MySQL is authoritative
+// when enabled: load committed rows before Discord starts; await every persistent mutation.
+import * as sqlite from "./sqliteStore";
+import { MysqlGuildStore, createMySqlDatabase, canonicalGuild, type MySqlDatabase } from "./mysqlGuildStore";
 
-export type CounterMap = Record<string, bigint>;
-export type SbkLogRow = {
-  id: number;
-  at: number;
-  actor: string | null;
-  target: string;
-  reason: string | null;
-  delta: bigint;
-};
-export type CountRankingEntry = readonly [userId: string, count: bigint];
-export type GuildStatsSnapshot = {
-  total: bigint;
-  members: number;
-  immune: number;
-};
-export type GuildDbInfo = {
-  counts: number;
-  immune: number;
-  logs: number;
-  settings: number;
-  sizeBytes: number;
-};
-
-export type GuildDbStatements = {
-  selectAllCounts: Database.Statement;
-  selectCountByUser: Database.Statement;
-  upsertCount: Database.Statement;
-  resetAllCounts: Database.Statement;
-  countTrackedUsers: Database.Statement;
-  selectRankedCountsPage: Database.Statement;
-  selectAllImmuneIds: Database.Statement;
-  selectImmuneId: Database.Statement;
-  insertImmuneId: Database.Statement;
-  deleteImmuneId: Database.Statement;
-  countImmuneIds: Database.Statement;
-  selectAllIgnoredIds: Database.Statement;
-  selectIgnoredId: Database.Statement;
-  insertIgnoredId: Database.Statement;
-  deleteIgnoredId: Database.Statement;
-  selectSetting: Database.Statement;
-  upsertSetting: Database.Statement;
-  deleteSetting: Database.Statement;
-  selectRecentLogs: Database.Statement;
-  countLogs: Database.Statement;
-  insertLog: Database.Statement;
-  countSettings: Database.Statement;
-};
-
-export type GuildDbContext = {
-  db: Database.Database;
-  statements: GuildDbStatements;
-  settingsCache: Map<string, string | null>;
-  countsCache: CounterMap | null;
-  immuneCache: Set<string> | null;
-  ignoredCache: Set<string> | null;
-};
-
-const BIGINT_RE = /^-?\d+$/;
-const DATA_DIR = GUILD_DB_ROOT;
-const guildDbContexts = new Map<string, GuildDbContext>();
-
-function hasTextAffinity(type?: string | null): boolean {
-  const t = (type ?? "").toUpperCase();
-  return t.includes("TEXT") || t.includes("CHAR") || t.includes("CLOB");
+export { coerceBigInt, parseSettingBoolean } from "./sqliteStore";
+export type { CounterMap, SbkLogRow, CountRankingEntry, GuildStatsSnapshot, GuildDbInfo } from "./sqliteStore";
+let mysql: MysqlGuildStore | null = null;
+export function getStorageBackend(): "sqlite"|"mysql" {
+  const configured=process.env.SHIBAKUBOT_STORAGE?.trim() || "sqlite";
+  if (configured!=="sqlite" && configured!=="mysql") throw new Error("[data] SHIBAKUBOT_STORAGE must be sqlite or mysql");
+  return configured;
 }
-
-export function coerceBigInt(
-  value: unknown,
-  fallback: bigint = 0n,
-): bigint {
-  if (value === undefined) return fallback;
-  if (typeof value === "bigint") return value;
-  if (typeof value === "number" && Number.isSafeInteger(value)) {
-    return BigInt(value);
-  }
-  if (typeof value === "string") {
-    const trimmed = value.trim();
-    if (BIGINT_RE.test(trimmed)) {
-      return BigInt(trimmed);
-    }
-  }
-  throw new Error("[data] Invalid stored counter value: expected an integer");
+function remote(): MysqlGuildStore|null {
+  if (getStorageBackend()==="sqlite") return null;
+  if (!mysql) throw new Error("[data] MySQL store has not completed startup; SQLite fallback is disabled");
+  return mysql;
 }
-
-function toBigIntInput(value: bigint | number): bigint {
-  if (typeof value === "bigint") return value;
-  if (!Number.isFinite(value)) return 0n;
-  return BigInt(Math.trunc(value));
+export async function initializeGuildStorage(factory: ()=>MySqlDatabase=createMySqlDatabase):Promise<void> {
+  if (getStorageBackend()==="mysql" && !mysql) mysql=await MysqlGuildStore.open(factory());
 }
-
-function toDbText(value: bigint): string {
-  return value.toString();
+export async function closeGuildStorage():Promise<void> {
+  if (!mysql) return;
+  const current=mysql;
+  mysql=null;
+  await current.close();
 }
+const toInteger = (n:bigint|number):bigint => typeof n==="bigint"?n:Number.isFinite(n)?BigInt(Math.trunc(n)):0n;
+const asBigInt = sqlite.coerceBigInt;
 
-export function parseSettingBoolean(
-  raw: string | null,
-  fallback: boolean,
-): boolean {
-  if (raw === null) return fallback;
-  return raw.toLowerCase() === "true";
+export function getAllCounts(gid:string):sqlite.CounterMap {
+  const store=remote();
+  return store?Object.fromEntries([...store.get(gid).counts].map(([id,value])=>[id,asBigInt(value)])):sqlite.getAllCounts(gid);
 }
-
-function sumCounts(counts: CounterMap): bigint {
-  let total = 0n;
-  for (const value of Object.values(counts)) {
-    total += value;
-  }
-  return total;
+export function getUserCount(gid:string,id:string):bigint {
+  const store=remote(); return store?asBigInt(store.get(gid).counts.get(id)):sqlite.getUserCount(gid,id);
 }
-
-function ensureDir(dirPath: string): void {
-  if (!fs.existsSync(dirPath)) {
-    fs.mkdirSync(dirPath, { recursive: true });
-  }
+export function getTrackedUserCount(gid:string):number {
+  const store=remote();return store?store.get(gid).counts.size:sqlite.getTrackedUserCount(gid);
 }
-
-function dbPath(gid: string): string {
-  ensureDir(DATA_DIR);
-  return path.join(DATA_DIR, `${gid}.db`);
+export function getCountRankingPage(gid:string,offset:number,limit:number):sqlite.CountRankingEntry[] {
+  const store=remote();
+  if (!store) return sqlite.getCountRankingPage(gid,offset,limit);
+  // Preserve SQLite's exact LENGTH(count) DESC, count DESC, userId ASC order.
+  return [...store.get(gid).counts].sort(([aId,a],[bId,b])=>b.length-a.length || (a<b?1:a>b?-1:0) || (aId<bId?-1:aId>bId?1:0)).slice(offset,offset+limit).map(([id,count])=>[id,asBigInt(count)] as const);
 }
-
-function ensureSchema(db: Database.Database): void {
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS counts (
-      userId TEXT PRIMARY KEY,
-      count  TEXT NOT NULL DEFAULT '0'
-    );
-
-    CREATE TABLE IF NOT EXISTS immune (
-      userId TEXT PRIMARY KEY
-    );
-
-    CREATE TABLE IF NOT EXISTS ignored_users (
-      userId TEXT PRIMARY KEY
-    );
-
-    CREATE TABLE IF NOT EXISTS settings (
-      key   TEXT PRIMARY KEY,
-      value TEXT
-    );
-
-    CREATE TABLE IF NOT EXISTS logs (
-      id     INTEGER PRIMARY KEY AUTOINCREMENT,
-      at     INTEGER NOT NULL,
-      actor  TEXT,
-      target TEXT NOT NULL,
-      reason TEXT,
-      delta  TEXT NOT NULL
-    );
-
-  `);
-
-  let cols = db.prepare("PRAGMA table_info(counts)").all() as Array<{
-    name: string;
-    type: string;
-  }>;
-  const hasUserId = cols.some((col) => col.name === "userId");
-  const hasUser = cols.some((col) => col.name === "user");
-  const hasUsername = cols.some((col) => col.name === "username");
-
-  if (!hasUserId && (hasUser || hasUsername)) {
-    const sourceCol = hasUser ? "user" : "username";
-    db.transaction(() => {
-      db.exec("ALTER TABLE counts RENAME TO counts_legacy;");
-      db.exec(`
-        CREATE TABLE counts (
-          userId TEXT PRIMARY KEY,
-          count  TEXT NOT NULL DEFAULT '0'
-        );
-      `);
-      db.exec(`
-        INSERT INTO counts(userId, count)
-        SELECT ${sourceCol}, CAST(count AS TEXT) FROM counts_legacy;
-      `);
-      db.exec("DROP TABLE counts_legacy;");
-    })();
-  }
-
-  cols = db.prepare("PRAGMA table_info(counts)").all() as Array<{
-    name: string;
-    type: string;
-  }>;
-  const countCol = cols.find((col) => col.name === "count");
-  if (countCol && !hasTextAffinity(countCol.type)) {
-    db.transaction(() => {
-      db.exec("ALTER TABLE counts RENAME TO counts_text_legacy;");
-      db.exec(`
-        CREATE TABLE counts (
-          userId TEXT PRIMARY KEY,
-          count  TEXT NOT NULL DEFAULT '0'
-        );
-      `);
-      db.exec(`
-        INSERT INTO counts(userId, count)
-        SELECT userId, CAST(count AS TEXT) FROM counts_text_legacy;
-      `);
-      db.exec("DROP TABLE counts_text_legacy;");
-    })();
-  }
-
-  const logCols = db.prepare("PRAGMA table_info(logs)").all() as Array<{
-    name: string;
-    type: string;
-  }>;
-  const deltaCol = logCols.find((col) => col.name === "delta");
-  if (deltaCol && !hasTextAffinity(deltaCol.type)) {
-    db.transaction(() => {
-      db.exec("ALTER TABLE logs RENAME TO logs_text_legacy;");
-      db.exec(`
-        CREATE TABLE logs (
-          id     INTEGER PRIMARY KEY AUTOINCREMENT,
-          at     INTEGER NOT NULL,
-          actor  TEXT,
-          target TEXT NOT NULL,
-          reason TEXT,
-          delta  TEXT NOT NULL
-        );
-      `);
-      db.exec(`
-        INSERT INTO logs(id, at, actor, target, reason, delta)
-        SELECT id, at, actor, target, reason, CAST(delta AS TEXT) FROM logs_text_legacy;
-      `);
-      db.exec("DROP TABLE logs_text_legacy;");
-    })();
-  }
+export function getTopCountEntries(gid:string,limit:number) {return getCountRankingPage(gid,0,limit);}
+export function getImmuneList(gid:string):string[] {
+  const store=remote();return store?[...store.get(gid).immune]:sqlite.getImmuneList(gid);
 }
-
-function buildStatements(db: Database.Database): GuildDbStatements {
-  return {
-    selectAllCounts: db.prepare("SELECT userId, count FROM counts"),
-    selectCountByUser: db.prepare("SELECT count FROM counts WHERE userId=?"),
-    upsertCount: db.prepare(`
-      INSERT INTO counts(userId, count) VALUES(?, ?)
-      ON CONFLICT(userId) DO UPDATE SET count = excluded.count
-    `),
-    resetAllCounts: db.prepare("UPDATE counts SET count='0'"),
-    countTrackedUsers: db.prepare("SELECT COUNT(*) AS count FROM counts"),
-    selectRankedCountsPage: db.prepare(`
-      SELECT userId, count
-      FROM counts
-      ORDER BY LENGTH(count) DESC, count DESC, userId ASC
-      LIMIT ? OFFSET ?
-    `),
-    selectAllImmuneIds: db.prepare("SELECT userId FROM immune"),
-    selectImmuneId: db.prepare("SELECT userId FROM immune WHERE userId=?"),
-    insertImmuneId: db.prepare("INSERT OR IGNORE INTO immune(userId) VALUES(?)"),
-    deleteImmuneId: db.prepare("DELETE FROM immune WHERE userId=?"),
-    countImmuneIds: db.prepare("SELECT COUNT(*) AS count FROM immune"),
-    selectAllIgnoredIds: db.prepare("SELECT userId FROM ignored_users"),
-    selectIgnoredId: db.prepare("SELECT userId FROM ignored_users WHERE userId=?"),
-    insertIgnoredId: db.prepare(
-      "INSERT OR IGNORE INTO ignored_users(userId) VALUES(?)",
-    ),
-    deleteIgnoredId: db.prepare("DELETE FROM ignored_users WHERE userId=?"),
-    selectSetting: db.prepare("SELECT value FROM settings WHERE key=?"),
-    upsertSetting: db.prepare(`
-      INSERT INTO settings(key, value) VALUES(?, ?)
-      ON CONFLICT(key) DO UPDATE SET value=excluded.value
-    `),
-    deleteSetting: db.prepare("DELETE FROM settings WHERE key=?"),
-    selectRecentLogs: db.prepare(`
-      SELECT id, at, actor, target, reason, delta
-      FROM logs
-      ORDER BY id DESC
-      LIMIT ?
-    `),
-    countLogs: db.prepare("SELECT COUNT(*) AS count FROM logs"),
-    insertLog: db.prepare(`
-      INSERT INTO logs(at, actor, target, reason, delta)
-      VALUES(?,?,?,?,?)
-    `),
-    countSettings: db.prepare("SELECT COUNT(*) AS count FROM settings"),
-  };
+export function getIgnoredUserList(gid:string):string[] {
+  const store=remote();return store?[...store.get(gid).ignored]:sqlite.getIgnoredUserList(gid);
 }
-
-export function openDb(gid: string): Database.Database {
-  const db = new Database(dbPath(gid));
-  db.pragma("journal_mode = WAL");
-  ensureSchema(db);
-  return db;
+export function getGuildStatsSnapshot(gid:string):sqlite.GuildStatsSnapshot {
+  const store=remote();
+  if (!store) return sqlite.getGuildStatsSnapshot(gid);
+  const s=store.get(gid);let total=0n;
+  for (const count of s.counts.values()) total+=asBigInt(count);
+  return {total,members:s.counts.size,immune:s.immune.size};
 }
-
-function createGuildDbContext(gid: string): GuildDbContext {
-  const db = openDb(gid);
-  return {
-    db,
-    statements: buildStatements(db),
-    settingsCache: new Map(),
-    countsCache: null,
-    immuneCache: null,
-    ignoredCache: null,
-  };
+export function getRecentLogs(gid:string,limit=20):sqlite.SbkLogRow[] {
+  const store=remote();
+  return store?store.get(gid).logs.slice(Math.max(0,store.get(gid).logs.length-limit)).reverse().map(l=>({...l,delta:asBigInt(l.delta)})):sqlite.getRecentLogs(gid,limit);
 }
-
-export function getGuildDbContext(gid: string): GuildDbContext {
-  const existing = guildDbContexts.get(gid);
-  if (existing) {
-    return existing;
-  }
-
-  const created = createGuildDbContext(gid);
-  guildDbContexts.set(gid, created);
-  return created;
+export function getLogCount(gid:string):number {
+  const store=remote(); return store?store.get(gid).logs.length:sqlite.getLogCount(gid);
 }
-
-function closeGuildDbContext(gid: string): void {
-  const existing = guildDbContexts.get(gid);
-  if (!existing) return;
-
-  existing.db.close();
-  guildDbContexts.delete(gid);
-}
-
-function closeAllGuildDbContexts(): void {
-  for (const gid of [...guildDbContexts.keys()]) {
-    try {
-      closeGuildDbContext(gid);
-    } catch (error) {
-      // Exit cleanup must still attempt the remaining guild databases.
-      console.warn(`[data] Failed to close guild database (guild=${gid})`, error);
-    }
-  }
-}
-
-process.once("exit", () => {
-  closeAllGuildDbContexts();
-});
-
-function loadCountsCache(context: GuildDbContext): CounterMap {
-  if (context.countsCache) {
-    return context.countsCache;
-  }
-
-  const counts: CounterMap = {};
-  const rows = context.statements.selectAllCounts.all() as Array<{
-    userId: string;
-    count: unknown;
-  }>;
-  for (const row of rows) {
-    counts[row.userId] = coerceBigInt(row.count);
-  }
-
-  context.countsCache = counts;
-  return counts;
-}
-
-function loadImmuneCache(context: GuildDbContext): Set<string> {
-  if (context.immuneCache) {
-    return context.immuneCache;
-  }
-
-  const ids = new Set<string>();
-  const rows = context.statements.selectAllImmuneIds.all() as Array<{
-    userId: string;
-  }>;
-  for (const row of rows) {
-    ids.add(row.userId);
-  }
-
-  context.immuneCache = ids;
-  return ids;
-}
-
-function loadIgnoredCache(context: GuildDbContext): Set<string> {
-  if (context.ignoredCache) {
-    return context.ignoredCache;
-  }
-
-  const ids = new Set<string>();
-  const rows = context.statements.selectAllIgnoredIds.all() as Array<{
-    userId: string;
-  }>;
-  for (const row of rows) {
-    ids.add(row.userId);
-  }
-
-  context.ignoredCache = ids;
-  return ids;
-}
-
-function getCountRow(context: GuildDbContext, userId: string): bigint {
-  const row = context.statements.selectCountByUser.get(userId) as
-    | { count: unknown }
-    | undefined;
-  return coerceBigInt(row?.count);
-}
-
-export function runGuildMaintenance<T>(
-  gid: string,
-  task: (db: Database.Database) => T,
-): T {
-  closeGuildDbContext(gid);
-  const db = openDb(gid);
-  try {
-    return task(db);
-  } finally {
-    db.close();
-  }
-}
-
-export function getAllCounts(gid: string): CounterMap {
-  return { ...loadCountsCache(getGuildDbContext(gid)) };
-}
-
-export function getUserCount(gid: string, userId: string): bigint {
-  const context = getGuildDbContext(gid);
-  if (context.countsCache) {
-    return context.countsCache[userId] ?? 0n;
-  }
-  return getCountRow(context, userId);
-}
-
-export function getTrackedUserCount(gid: string): number {
-  const context = getGuildDbContext(gid);
-  if (context.countsCache) {
-    return Object.keys(context.countsCache).length;
-  }
-
-  const row = context.statements.countTrackedUsers.get() as
-    | { count: number }
-    | undefined;
-  return row?.count ?? 0;
-}
-
-export function getCountRankingPage(
-  gid: string,
-  offset: number,
-  limit: number,
-): CountRankingEntry[] {
-  const rows = getGuildDbContext(gid).statements.selectRankedCountsPage.all(
-    limit,
-    offset,
-  ) as Array<{
-    userId: string;
-    count: unknown;
-  }>;
-
-  return rows.map(
-    (row) => [row.userId, coerceBigInt(row.count)] as CountRankingEntry,
-  );
-}
-
-export function getTopCountEntries(
-  gid: string,
-  limit: number,
-): CountRankingEntry[] {
-  return getCountRankingPage(gid, 0, limit);
-}
-
-export function getImmuneList(gid: string): string[] {
-  return [...loadImmuneCache(getGuildDbContext(gid))];
-}
-
-export function getIgnoredUserList(gid: string): string[] {
-  return [...loadIgnoredCache(getGuildDbContext(gid))];
-}
-
-export function getGuildStatsSnapshot(gid: string): GuildStatsSnapshot {
-  const context = getGuildDbContext(gid);
-  const counts = loadCountsCache(context);
-  const immune = loadImmuneCache(context);
-
-  return {
-    total: sumCounts(counts),
-    members: Object.keys(counts).length,
-    immune: immune.size,
-  };
-}
-
-export function getRecentLogs(gid: string, limit = 20): SbkLogRow[] {
-  const rows = getGuildDbContext(gid).statements.selectRecentLogs.all(limit) as Array<{
-    id: number;
-    at: number;
-    actor: string | null;
-    target: string;
-    reason: string | null;
-    delta: unknown;
-  }>;
-
-  return rows.map((row) => ({
-    ...row,
-    delta: coerceBigInt(row.delta),
-  }));
-}
-
-export function getLogCount(gid: string): number {
-  const row = getGuildDbContext(gid).statements.countLogs.get() as
-    | { count: number }
-    | undefined;
-  return row?.count ?? 0;
-}
-
-export function addCountGuild(
-  gid: string,
-  userId: string,
-  by: bigint | number = 1,
-  actor?: string,
-  reason?: string,
-): bigint {
-  const context = getGuildDbContext(gid);
-  const tx = context.db.transaction(() => {
-    const delta = toBigIntInput(by);
-    const current = context.countsCache
-      ? (context.countsCache[userId] ?? 0n)
-      : getCountRow(context, userId);
-    const next = current + delta;
-
-    context.statements.upsertCount.run(userId, toDbText(next));
-    context.statements.insertLog.run(
-      Date.now(),
-      actor ?? null,
-      userId,
-      reason ?? null,
-      toDbText(delta),
-    );
-
-    if (context.countsCache) {
-      context.countsCache[userId] = next;
-    }
-
+export async function addCountGuild(gid:string,id:string,by:bigint|number=1,actor?:string,reason?:string):Promise<bigint> {
+  const store=remote();
+  if (!store) return sqlite.addCountGuild(gid,id,by,actor,reason);
+  return store.mutate(gid,s=>{
+    const delta=toInteger(by), next=asBigInt(s.counts.get(id))+delta;
+    s.counts.set(id,next.toString());
+    s.logs.push({id:s.nextLogId++,at:Date.now(),actor:actor??null,target:id,reason:reason??null,delta:delta.toString()});
     return next;
   });
-
-  return tx();
 }
-
-export function setCountGuild(
-  gid: string,
-  userId: string,
-  value: bigint | number,
-): bigint {
-  const context = getGuildDbContext(gid);
-  const next = toBigIntInput(value);
-  const clamped = next < 0n ? 0n : next;
-
-  context.statements.upsertCount.run(userId, toDbText(clamped));
-
-  if (context.countsCache) {
-    context.countsCache[userId] = clamped;
-  }
-
-  return clamped;
-}
-
-export function resetAllCounts(gid: string): void {
-  const context = getGuildDbContext(gid);
-  context.statements.resetAllCounts.run();
-
-  if (!context.countsCache) {
-    return;
-  }
-
-  for (const userId of Object.keys(context.countsCache)) {
-    context.countsCache[userId] = 0n;
-  }
-}
-
-export function addImmuneId(gid: string, userId: string): boolean {
-  const context = getGuildDbContext(gid);
-  const added = context.statements.insertImmuneId.run(userId).changes > 0;
-  if (added && context.immuneCache) {
-    context.immuneCache.add(userId);
-  }
-  return added;
-}
-
-export function removeImmuneId(gid: string, userId: string): boolean {
-  const context = getGuildDbContext(gid);
-  const removed = context.statements.deleteImmuneId.run(userId).changes > 0;
-  if (removed && context.immuneCache) {
-    context.immuneCache.delete(userId);
-  }
-  return removed;
-}
-
-export function isImmune(gid: string, userId: string): boolean {
-  const context = getGuildDbContext(gid);
-  if (context.immuneCache) {
-    return context.immuneCache.has(userId);
-  }
-  return !!context.statements.selectImmuneId.get(userId);
-}
-
-export function addIgnoredUserId(gid: string, userId: string): boolean {
-  const context = getGuildDbContext(gid);
-  const added = context.statements.insertIgnoredId.run(userId).changes > 0;
-  if (added && context.ignoredCache) {
-    context.ignoredCache.add(userId);
-  }
-  return added;
-}
-
-export function removeIgnoredUserId(gid: string, userId: string): boolean {
-  const context = getGuildDbContext(gid);
-  const removed = context.statements.deleteIgnoredId.run(userId).changes > 0;
-  if (removed && context.ignoredCache) {
-    context.ignoredCache.delete(userId);
-  }
-  return removed;
-}
-
-export function isIgnoredUser(gid: string, userId: string): boolean {
-  const context = getGuildDbContext(gid);
-  if (context.ignoredCache) {
-    return context.ignoredCache.has(userId);
-  }
-  return !!context.statements.selectIgnoredId.get(userId);
-}
-
-export function getGuildDbInfo(gid: string): GuildDbInfo {
-  return runGuildMaintenance(gid, (db) => {
-    const countRow = db
-      .prepare("SELECT COUNT(*) AS count FROM counts")
-      .get() as { count: number } | undefined;
-    const immuneRow = db
-      .prepare("SELECT COUNT(*) AS count FROM immune")
-      .get() as { count: number } | undefined;
-    const logRow = db
-      .prepare("SELECT COUNT(*) AS count FROM logs")
-      .get() as { count: number } | undefined;
-    const settingsRow = db
-      .prepare("SELECT COUNT(*) AS count FROM settings")
-      .get() as { count: number } | undefined;
-    const fullPath = dbPath(gid);
-
-    return {
-      counts: countRow?.count ?? 0,
-      immune: immuneRow?.count ?? 0,
-      logs: logRow?.count ?? 0,
-      settings: settingsRow?.count ?? 0,
-      sizeBytes: fs.existsSync(fullPath) ? fs.statSync(fullPath).size : 0,
-    };
+export async function setCountGuild(gid:string,id:string,value:bigint|number):Promise<bigint> {
+  const store=remote();
+  if (!store) return sqlite.setCountGuild(gid,id,value);
+  return store.mutate(gid,s=>{
+    const raw=toInteger(value),clamped=raw<0n?0n:raw;
+    s.counts.set(id,clamped.toString());return clamped;
   });
 }
-
-export function checkpointGuildDb(gid: string): void {
-  runGuildMaintenance(gid, (db) => {
-    const result = db.pragma("wal_checkpoint(TRUNCATE)") as Array<{ busy: number }>;
-    if (result[0]?.busy !== 0) {
-      throw new Error(`[data] WAL checkpoint did not complete (guild=${gid})`);
-    }
-  });
+export async function resetAllCounts(gid:string):Promise<void> {
+  const store=remote();
+  if (!store) return sqlite.resetAllCounts(gid);
+  await store.mutate(gid,s=>{for(const id of s.counts.keys())s.counts.set(id,"0");});
+}
+export async function addImmuneId(gid:string,id:string):Promise<boolean> {
+  const store=remote();if(!store)return sqlite.addImmuneId(gid,id);
+  return store.mutate(gid,s=>{if(s.immune.has(id))return false;s.immune.add(id);return true;});
+}
+export async function removeImmuneId(gid:string,id:string):Promise<boolean> {
+  const store=remote();return store?store.mutate(gid,s=>s.immune.delete(id)):sqlite.removeImmuneId(gid,id);
+}
+export function isImmune(gid:string,id:string):boolean {
+  const store=remote();return store?store.get(gid).immune.has(id):sqlite.isImmune(gid,id);
+}
+export async function addIgnoredUserId(gid:string,id:string):Promise<boolean> {
+  const store=remote();if(!store)return sqlite.addIgnoredUserId(gid,id);
+  return store.mutate(gid,s=>{if(s.ignored.has(id))return false;s.ignored.add(id);return true;});
+}
+export async function removeIgnoredUserId(gid:string,id:string):Promise<boolean> {
+  const store=remote();return store?store.mutate(gid,s=>s.ignored.delete(id)):sqlite.removeIgnoredUserId(gid,id);
+}
+export function isIgnoredUser(gid:string,id:string):boolean {
+  const store=remote();return store?store.get(gid).ignored.has(id):sqlite.isIgnoredUser(gid,id);
+}
+export function getGuildDbInfo(gid:string):sqlite.GuildDbInfo {
+  const store=remote();if(!store)return sqlite.getGuildDbInfo(gid);
+  const s=store.get(gid);return {counts:s.counts.size,immune:s.immune.size,logs:s.logs.length,settings:s.settings.size,sizeBytes:Buffer.byteLength(JSON.stringify(canonicalGuild(s)))};
+}
+export function checkpointGuildDb(gid:string):void {
+  if(remote())throw new Error("[data] WAL checkpoint is SQLite-only");
+  sqlite.checkpointGuildDb(gid);
+}
+export function vacuumGuildDb(gid:string):void {
+  if(remote())throw new Error("[data] VACUUM is SQLite-only");
+  sqlite.vacuumGuildDb(gid);
+}
+export async function getMysqlBackupSnapshot(gid:string) {
+  const store=remote();if(!store)throw new Error("[data] MySQL store not enabled");
+  return store.verifiedSnapshot(gid);
 }
 
-export function vacuumGuildDb(gid: string): void {
-  runGuildMaintenance(gid, (db) => {
-    db.exec("VACUUM");
+function readLocalSetting(context:sqlite.GuildDbContext,key:string):string|null {
+  if(context.settingsCache.has(key))return context.settingsCache.get(key)??null;
+  const row=context.statements.selectSetting.get(key) as {value:string}|undefined;
+  const value=row?.value??null;context.settingsCache.set(key,value);return value;
+}
+export function getRawGuildSetting(gid:string,key:string):string|null {
+  const store=remote();return store?store.get(gid).settings.get(key)??null:readLocalSetting(sqlite.getGuildDbContext(gid),key);
+}
+function applyLocalSetting(context:sqlite.GuildDbContext,key:string,value:string|null):void {
+  if(value===null)context.statements.deleteSetting.run(key);
+  else context.statements.upsertSetting.run(key,value);
+}
+export async function setRawGuildSettings(gid:string,changes:ReadonlyArray<readonly [string,string|null]>):Promise<void> {
+  const store=remote();
+  if(store) {await store.mutate(gid,s=>{for(const [key,value] of changes){if(value===null)s.settings.delete(key);else s.settings.set(key,value);}});return;}
+  const context=sqlite.getGuildDbContext(gid);
+  context.db.transaction(()=>{for(const [key,value] of changes)applyLocalSetting(context,key,value);})();
+  for(const [key,value] of changes)context.settingsCache.set(key,value);
+}
+export async function updateRawGuildSetting<T>(gid:string,key:string,edit:(current:string|null)=>{value:string|null,result:T}):Promise<T> {
+  const store=remote();
+  if(store) return store.mutate(gid,s=>{
+    const next=edit(s.settings.get(key)??null);
+    if(next.value===null)s.settings.delete(key);else s.settings.set(key,next.value);
+    return next.result;
   });
+  const context=sqlite.getGuildDbContext(gid);
+  const next=context.db.transaction(()=>{
+    const change=edit(readLocalSetting(context,key));applyLocalSetting(context,key,change.value);return change;
+  })();
+  context.settingsCache.set(key,next.value);
+  return next.result;
 }

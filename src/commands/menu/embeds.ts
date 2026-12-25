@@ -1,5 +1,6 @@
+import { discordEmbed } from "../../discord/ui-components";
 // src/commands/menu/embeds.ts
-import { EmbedBuilder } from "discord.js";
+import type { EmbedBuilder } from "discord.js";
 import { getTopCountEntries, getAllCounts } from "../../data";
 import { PAGE_SIZE, EMBED_DESC_LIMIT, UNKNOWN_GUILD_MESSAGE } from "./menuPageDefs";
 import { formatBigIntJP, formatCountWithReading, safeCount } from "./format";
@@ -29,8 +30,9 @@ function buildTooLongEmbed(title: string, actual: number, limit: number): EmbedB
     "土曜日：とりあえず課金しろ。",
     "日曜日：明日はげっつようび！げっつようび！やったねぇ！！",
   ];
-  return new EmbedBuilder().setTitle(title).setDescription(
-    [
+  return discordEmbed({
+    title,
+    description: [
       `⚠️ ${messageByDow[dow]}`,
       "",
       `現在の文字数: ${actual}`,
@@ -38,17 +40,23 @@ function buildTooLongEmbed(title: string, actual: number, limit: number): EmbedB
       "",
       "PAGE_SIZE を減らすか、表示形式を短くしてください。",
     ].join("\n"),
-  );
+  });
 }
 
 export async function guildTopEmbed(i: GuildScopedInteraction): Promise<EmbedBuilder> {
   const gid = i.guildId;
   if (!gid) {
-    return new EmbedBuilder().setTitle("しばきランキング").setDescription(UNKNOWN_GUILD_MESSAGE);
+    return discordEmbed({
+      title: "しばきランキング",
+      description: UNKNOWN_GUILD_MESSAGE,
+    });
   }
   const entries = getTopCountEntries(gid, PAGE_SIZE);
   if (!entries.length) {
-    return new EmbedBuilder().setTitle("しばきランキング").setDescription("まだ誰も しばかれていません。");
+    return discordEmbed({
+      title: "しばきランキング",
+      description: "まだ誰も しばかれていません。",
+    });
   }
   const lines = await Promise.all(
     entries.map(async ([uid, cnt], idx) => {
@@ -61,17 +69,21 @@ export async function guildTopEmbed(i: GuildScopedInteraction): Promise<EmbedBui
   if (desc === null) {
     return buildTooLongEmbed("しばきランキング（エラー）", joined.length, EMBED_DESC_LIMIT);
   }
-  return new EmbedBuilder()
-    .setTitle("しばきランキング")
-    .setDescription(desc)
-    .setFooter({ text: `上位 ${PAGE_SIZE} を表示 • ${new Date().toLocaleString("ja-JP")}` });
+  return discordEmbed({
+    title: "しばきランキング",
+    description: desc,
+    footer: { text: `上位 ${PAGE_SIZE} を表示 • ${new Date().toLocaleString("ja-JP")}` },
+  });
 }
 
 export async function guildMembersEmbed(i: GuildScopedInteraction): Promise<EmbedBuilder> {
   const gid = i.guildId;
   const guild = i.guild;
   if (!gid || !guild) {
-    return new EmbedBuilder().setTitle("メンバー一覧").setDescription(UNKNOWN_GUILD_MESSAGE);
+    return discordEmbed({
+      title: "メンバー一覧",
+      description: UNKNOWN_GUILD_MESSAGE,
+    });
   }
   const counts = getAllCounts(gid);
   const { members, fromCache } = await fetchGuildMembersSafe(guild);
@@ -94,9 +106,10 @@ export async function guildMembersEmbed(i: GuildScopedInteraction): Promise<Embe
   if (desc === null) {
     return buildTooLongEmbed("メンバー一覧（エラー）", joined.length, EMBED_DESC_LIMIT);
   }
-  const embed = new EmbedBuilder().setTitle("メンバー一覧").setDescription(
-    desc || (fromCache ? "取得済みキャッシュに表示できるメンバーがありません。" : "表示できるメンバーがいません。"),
-  );
+  const embed = discordEmbed({
+    title: "メンバー一覧",
+    description: desc || (fromCache ? "取得済みキャッシュに表示できるメンバーがありません。" : "表示できるメンバーがいません。"),
+  });
   if (fromCache) {
     embed.setFooter({ text: "メンバー取得がタイムアウトしたためキャッシュを表示しています。全メンバーを取得できていません。" });
   }

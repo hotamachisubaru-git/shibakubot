@@ -1,7 +1,7 @@
+import { discordEmbed } from "../../discord/ui-components";
 import {
   ChatInputCommandInteraction,
   ComponentType,
-  EmbedBuilder,
   MessageFlags,
 } from "discord.js";
 import { getGuildStatsSnapshot, getSbkRange } from "../../data";
@@ -20,14 +20,12 @@ import {
 import type { MenuActionContext, MenuRuntimeState } from "../menu/context";
 import { handleMenuAdminAction } from "../menu/adminActions";
 import { handleMenuManagementAction } from "../menu/managementActions";
-import { handleMenuMedalAction } from "../menu/medalActions";
 import { handlePermissionsAction } from "../menu/permissionsAction";
 import { isDeletedDiscordMessage } from "../../utils/discordErrors";
 
 const EXTERNAL_MENU_HANDLERS = [
   handleMenuAdminAction,
   handleMenuManagementAction,
-  handleMenuMedalAction,
   handlePermissionsAction,
 ] as const;
 
@@ -156,23 +154,26 @@ export async function handleMenu(
         const snapshot = getGuildStatsSnapshot(gid);
         await button.followUp({
           embeds: [
-            new EmbedBuilder().setTitle("サーバー統計").addFields(
-              {
-                name: "総しばき回数",
-                value: formatCountWithReading(snapshot.total),
-                inline: true,
-              },
-              {
-                name: "対象人数",
-                value: String(snapshot.members),
-                inline: true,
-              },
-              {
-                name: "免除ユーザー",
-                value: String(snapshot.immune),
-                inline: true,
-              },
-            ),
+            discordEmbed({
+              title: "サーバー統計",
+              fields: [
+                {
+                  name: "総しばき回数",
+                  value: formatCountWithReading(snapshot.total),
+                  inline: true,
+                },
+                {
+                  name: "対象人数",
+                  value: String(snapshot.members),
+                  inline: true,
+                },
+                {
+                  name: "免除ユーザー",
+                  value: String(snapshot.immune),
+                  inline: true,
+                },
+              ],
+            }),
           ],
           flags: "Ephemeral",
         });
@@ -190,7 +191,7 @@ export async function handleMenu(
 
       if (button.customId === "menu_close") {
         await button.deferUpdate();
-        await button.message.edit({
+        await interaction.editReply({
           content: "✅ メニューを閉じました。",
           components: disabledCopyOfRows(built.rows),
         });
@@ -212,7 +213,7 @@ export async function handleMenu(
 
   collector.on("end", async () => {
     try {
-      await menuMessage.edit({ components: disabledCopyOfRows(built.rows) });
+      await interaction.editReply({ components: disabledCopyOfRows(built.rows) });
     } catch (error) {
       if (isDeletedDiscordMessage(error)) return;
       console.warn("[menu] failed to disable expired menu", {

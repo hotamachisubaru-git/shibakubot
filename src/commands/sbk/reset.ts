@@ -43,7 +43,7 @@ export async function handleReset(
   const resetAll = interaction.options.getBoolean("all") ?? false;
   const target = interaction.options.getUser("user");
   if (resetAll) {
-    resetAllCounts(guildId);
+    await resetAllCounts(guildId);
 
     await interaction.reply({
       content: "全員のしばき回数を0にリセットしました。",
@@ -53,7 +53,7 @@ export async function handleReset(
   }
 
   if (target) {
-    setCountGuild(guildId, target.id, 0n);
+    await setCountGuild(guildId, target.id, 0n);
 
     const member = await fetchGuildMemberOrNull(guild, target.id).catch((error: unknown) => {
       console.warn("[reset] failed to fetch display name; using user tag", {

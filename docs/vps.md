@@ -157,6 +157,10 @@ sudo systemctl --no-pager --full status shibakubot
 
 Windowsなど別OSで作成した `node_modules` はVPSへコピーせず、VPS上で `bun install --frozen-lockfile` を実行します。
 
+## MySQL運用
+
+専用スキーマへの移行方法は [MySQL移行ガイド](mysql-migration.md) を参照してください。MySQLモードではDBサーバー側の論理バックアップと復元試験を行い、旧SQLiteファイルを本番の最新バックアップとみなさないでください。
+
 ## バックアップ対象
 - `/opt/shibakubot/source/.env`
 - `/opt/shibakubot/source/data`

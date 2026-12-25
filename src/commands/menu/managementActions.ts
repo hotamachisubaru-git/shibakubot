@@ -1,6 +1,6 @@
+import { discordButtonRow } from "../../discord/ui-components";
 import {
   ActionRowBuilder,
-  ButtonBuilder,
   ButtonStyle,
   UserSelectMenuBuilder,
 } from "discord.js";
@@ -57,15 +57,9 @@ const handleCheckAction: MenuActionHandler = async (context, button) => {
       .setPlaceholder("回数を確認するユーザー")
       .setMaxValues(1),
   );
-  const rowExec = new ActionRowBuilder<ButtonBuilder>().addComponents(
-    new ButtonBuilder()
-      .setCustomId("check_exec")
-      .setLabel("確認")
-      .setStyle(ButtonStyle.Primary),
-    new ButtonBuilder()
-      .setCustomId("check_cancel")
-      .setLabel("キャンセル")
-      .setStyle(ButtonStyle.Secondary),
+  const rowExec = discordButtonRow(
+    { customId: "check_exec", label: "確認", style: ButtonStyle.Primary },
+    { customId: "check_cancel", label: "キャンセル", style: ButtonStyle.Secondary },
   );
 
   await button.reply({
@@ -111,7 +105,7 @@ const handleCheckAction: MenuActionHandler = async (context, button) => {
     }
   });
 
-  bindPanelCleanup(sub, panel);
+  bindPanelCleanup(sub, panel, button);
   return true;
 };
 

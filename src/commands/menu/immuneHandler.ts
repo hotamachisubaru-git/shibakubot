@@ -1,6 +1,6 @@
+import { discordButtonRow } from "../../discord/ui-components";
 import {
   ActionRowBuilder,
-  ButtonBuilder,
   ButtonStyle,
   StringSelectMenuBuilder,
   UserSelectMenuBuilder,
@@ -43,15 +43,9 @@ export async function handleImmuneMenu(
     components: [
       rowAct,
       rowUser,
-      new ActionRowBuilder<ButtonBuilder>().addComponents(
-        new ButtonBuilder()
-          .setCustomId("imm_exec")
-          .setLabel("実行")
-          .setStyle(ButtonStyle.Primary),
-        new ButtonBuilder()
-          .setCustomId("imm_cancel")
-          .setLabel("キャンセル")
-          .setStyle(ButtonStyle.Secondary),
+      discordButtonRow(
+        { customId: "imm_exec", label: "実行", style: ButtonStyle.Primary },
+        { customId: "imm_cancel", label: "キャンセル", style: ButtonStyle.Secondary },
       ),
     ],
     flags: "Ephemeral",
@@ -103,14 +97,14 @@ export async function handleImmuneMenu(
           flags: "Ephemeral",
         });
       } else if (act === "add") {
-        const ok = addImmuneId(gid, target!);
+        const ok = await addImmuneId(gid, target!);
         const tag = await displayNameFrom(component, target!);
         await component.reply({
           content: ok ? `\`${tag}\` を免除リストに追加しました。` : `\`${tag}\` は既に免除リストに存在します。`,
           flags: "Ephemeral",
         });
       } else if (act === "remove") {
-        const ok = removeImmuneId(gid, target!);
+        const ok = await removeImmuneId(gid, target!);
         const tag = await displayNameFrom(component, target!);
         await component.reply({
           content: ok ? `\`${tag}\` を免除リストから削除しました。` : `\`${tag}\` は免除リストにありません。`,
@@ -118,11 +112,11 @@ export async function handleImmuneMenu(
         });
       }
 
-      await clearPanelComponents(panel);
+      await clearPanelComponents(panel, button);
       sub.stop("done");
     }
   });
 
-  bindPanelCleanup(sub, panel);
+  bindPanelCleanup(sub, panel, button);
   return true;
 }

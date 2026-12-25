@@ -58,7 +58,7 @@ export async function handleLimitCommand(
   }
 
   if (sub === "reset" || sub === "clear" || sub === "default") {
-    clearMusicMaxTrackMinutes(guildId);
+    await clearMusicMaxTrackMinutes(guildId);
     const player = getLavalink(message)?.players.get(guildId);
     if (player) {
       refreshAutoStopForPlayer(player);
@@ -89,7 +89,7 @@ export async function handleLimitCommand(
     return;
   }
 
-  const saved = setMusicMaxTrackMinutes(guildId, minutes);
+  const saved = await setMusicMaxTrackMinutes(guildId, minutes);
   const player = getLavalink(message)?.players.get(guildId);
   if (player) {
     refreshAutoStopForPlayer(player);
